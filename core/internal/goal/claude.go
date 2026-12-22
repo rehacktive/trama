@@ -96,6 +96,10 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
+	goCache := filepath.Join(scratch, "go-build")
+	if err := os.Mkdir(goCache, 0700); err != nil {
+		return "", err
+	}
 	settings, err := runner.settings(directory, scratch)
 	if err != nil {
 		return "", err
@@ -126,7 +130,7 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 		args = append(args, "--disallowedTools", "mcp__*")
 	}
 	cmd, bedrock := runner.command(ctx, directory, args...)
-	cmd.Env = append(cmd.Env, "TMPDIR="+scratch)
+	cmd.Env = append(cmd.Env, "TMPDIR="+scratch, "GOCACHE="+goCache)
 	if routingPrompt != "" {
 		// A fork inherits its parent's model regardless of the routing decision.
 		cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORK_SUBAGENT=0", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE=0")
