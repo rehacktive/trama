@@ -56,7 +56,7 @@ func (s *Service) Brainstorm(ctx context.Context, prompt, agentID string, config
 
 	model := config.Primary
 	if config.Automatic && (agentID == "codex" || agentID == "claude") {
-		router := newModelRouter(s.routingAPIKey(), agentID)
+		router := s.routerFor(agentID)
 		decision, _ := router.selectModel(ctx, "Task type: "+string(kind)+"\nObjective:\n"+prompt, "Identify any missing requirements and ask brief clarification questions.")
 		model = ModelSettings{Model: decision.Model}
 	}

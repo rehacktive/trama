@@ -23,8 +23,12 @@ func (transport routingTransport) RoundTrip(request *http.Request) (*http.Respon
 
 func testRoutingModel(t *testing.T, agent, primary, delegated string) modelRouter {
 	t.Helper()
-	router := newModelRouter("fake-test-key", agent)
-	router.models = map[string]string{primary: "Complex work", delegated: "Simple work"}
+	router := newModelRouter("fake-test-key", agent, RoutingBalanced)
+	balanced := "gpt-6.2-sol"
+	if agent == "claude" {
+		balanced = "sonnet"
+	}
+	router.models = routingCatalog{tierAdvanced: primary, tierFast: delegated, tierBalanced: balanced}
 	router.client.Transport = routingTransport(func(request *http.Request) (*http.Response, error) {
 		if request.URL.String() != typeSafeEndpoint || request.Method != http.MethodPost || request.Header.Get("Authorization") != "Bearer fake-test-key" {
 			t.Errorf("unexpected TypeSafe request")
@@ -40,18 +44,20 @@ func testRoutingModel(t *testing.T, agent, primary, delegated string) modelRoute
 		if err := json.NewDecoder(request.Body).Decode(&input); err != nil {
 			return nil, err
 		}
-		question := input.Questions["execution_model"]
-		if input.Model != "jev-latest" || input.State["provider"] != agent || input.State["task"] != "Fix a complicated bug" || question.Type != "choice" || len(question.Criteria) != 2 {
+		question := input.Questions["complexity"]
+		if input.Model != "jev-latest" || input.State["provider"] != agent || input.State["task"] != "Fix a complicated bug" ||
+			question.Type != "choice" || len(question.Criteria) != 3 || input.Questions["critical"].Type != "noul" {
 			t.Errorf("unexpected TypeSafe request: %+v", input)
 		}
-		model := primary
+		classification, simple, complex := "complex", 0.03, 0.92
 		switch input.State["assignment"] {
 		case "Find the relevant test":
-			model = delegated
+			classification, simple, complex = "simple", 0.92, 0.03
 		case "Invent a model":
-			model = "other-provider-model"
+			classification = "unknown"
 		}
-		result := fmt.Sprintf(`{"answers":{"execution_model":{"type":"choice","choice":%q,"confidence":0.91}}}`, model)
+		result := fmt.Sprintf(`{"answers":{"complexity":{"type":"choice","choice":%q,"confidence":0.91,"probabilities":{"simple":%.2f,"routine":0.05,"complex":%.2f}},"critical":{"type":"noul","noul":0.1}}}`,
+			classification, simple, complex)
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(result))}, nil
 	})
 	return router
@@ -93,26 +99,108 @@ func TestJevSelectsModelForEachAssignment(t *testing.T) {
 	if decision := call("Review the complex fix"); decision.Model != "opus" {
 		t.Fatalf("unexpected review model: %+v", decision)
 	}
-	if decision := call("Invent a model"); decision.Model != "" {
-		t.Fatalf("unlisted model was accepted: %+v", decision)
+	if decision := call("Invent a model"); decision.Model != "sonnet" {
+		t.Fatalf("invalid classification should use the balanced fallback: %+v", decision)
 	}
-	if len(events) != 4 || events[1].RequestedModel != "haiku" || events[2].RequestedModel != "opus" || !strings.Contains(events[3].Detail, "provider default") {
+	if len(events) != 4 || events[1].RequestedModel != "haiku" || events[2].RequestedModel != "opus" || !strings.Contains(events[3].Detail, "profile fallback") {
 		t.Fatalf("unexpected routing activity: %+v", events)
 	}
 }
 
 func TestJevFallsBackWhenUnavailable(t *testing.T) {
-	router := newModelRouter("fake-test-key", "claude")
-	router.client.Transport = routingTransport(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusTooManyRequests, Body: io.NopCloser(strings.NewReader("private diagnostic"))}, nil
-	})
-	decision := router.route(context.Background(), "Fix a bug", "Implement", "Primary agent", func(event ActivityUpdate) {
-		if !strings.Contains(event.Detail, "HTTP 429") || strings.Contains(event.Detail, "private diagnostic") {
-			t.Fatalf("unexpected fallback detail: %+v", event)
+	for _, profile := range []RoutingProfile{RoutingEconomy, RoutingBalanced, RoutingQuality} {
+		router := newModelRouter("fake-test-key", "claude", profile)
+		router.client.Transport = routingTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Body: io.NopCloser(strings.NewReader("private diagnostic"))}, nil
+		})
+		decision := router.route(context.Background(), "Fix a bug", "Implement", "Primary agent", func(event ActivityUpdate) {
+			if !strings.Contains(event.Detail, "HTTP 429") || strings.Contains(event.Detail, "private diagnostic") {
+				t.Fatalf("unexpected fallback detail: %+v", event)
+			}
+		})
+		want := "sonnet"
+		if profile == RoutingQuality {
+			want = "opus"
 		}
+		if decision.Model != want || decision.Profile != profile {
+			t.Fatalf("unexpected model for %s: %+v", profile, decision)
+		}
+	}
+}
+
+func TestJevClassifiesVisualAssignmentsInOneRequest(t *testing.T) {
+	router := newModelRouter("fake-test-key", "codex", RoutingBalanced)
+	router.models = routingCatalog{tierFast: "luna", tierBalanced: "sol", tierAdvanced: "astra", tierVisual: "terra"}
+	router.client.Transport = routingTransport(func(request *http.Request) (*http.Response, error) {
+		var input struct {
+			Questions map[string]struct {
+				Type string `json:"type"`
+			} `json:"questions"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&input); err != nil {
+			return nil, err
+		}
+		if len(input.Questions) != 3 || input.Questions["visual"].Type != "noul" {
+			t.Errorf("missing visual question: %+v", input)
+		}
+		const result = `{"answers":{
+			"complexity":{"type":"choice","choice":"routine","confidence":0.65,"probabilities":{"simple":0.10,"routine":0.80,"complex":0.10}},
+			"critical":{"type":"noul","noul":0.05},
+			"visual":{"type":"noul","noul":0.92}
+		}}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(result))}, nil
 	})
-	if decision.Model != "" {
-		t.Fatalf("unexpected model: %+v", decision)
+	decision, err := router.selectModel(context.Background(), "Update a web UI", "Inspect its layout in a browser")
+	if err != nil || decision.Model != "terra" || decision.Tier != tierVisual {
+		t.Fatalf("unexpected visual model: %+v, %v", decision, err)
+	}
+}
+
+func TestRoutingProfilesUseDifferentThresholds(t *testing.T) {
+	catalog := routingCatalog{tierFast: "luna", tierBalanced: "sol", tierAdvanced: "astra", tierVisual: "terra"}
+	cases := []struct {
+		name  string
+		class routingClassification
+		want  [3]modelTier
+	}{
+		{"simple but uncertain", routingClassification{simple: 0.60, complex: 0.10}, [3]modelTier{tierFast, tierBalanced, tierBalanced}},
+		{"clearly simple", routingClassification{simple: 0.90, complex: 0.03}, [3]modelTier{tierFast, tierFast, tierBalanced}},
+		{"routine with some complexity", routingClassification{simple: 0.10, complex: 0.40}, [3]modelTier{tierBalanced, tierBalanced, tierAdvanced}},
+		{"ambiguous assignment", routingClassification{simple: 0.33, complex: 0.33}, [3]modelTier{tierBalanced, tierBalanced, tierBalanced}},
+		{"probably complex", routingClassification{simple: 0.05, complex: 0.75}, [3]modelTier{tierBalanced, tierAdvanced, tierAdvanced}},
+		{"clearly complex", routingClassification{simple: 0.03, complex: 0.90}, [3]modelTier{tierAdvanced, tierAdvanced, tierAdvanced}},
+		{"critical", routingClassification{simple: 0.90, critical: 0.80}, [3]modelTier{tierAdvanced, tierAdvanced, tierAdvanced}},
+		{"visual", routingClassification{simple: 0.55, visual: 0.80}, [3]modelTier{tierVisual, tierVisual, tierVisual}},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			for i, profile := range []RoutingProfile{RoutingEconomy, RoutingBalanced, RoutingQuality} {
+				if got := profile.preferredTier(tt.class, catalog); got != tt.want[i] {
+					t.Errorf("%s selected %s, want %s", profile, got, tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestCodexRoutingCatalogPrefersOneModelPerFamily(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("CODEX_HOME", directory)
+	fixture := `{"models":[
+		{"slug":"gpt-6.2-astra","visibility":"list","supported_in_api":true,"priority":2},
+		{"slug":"gpt-6.3-astra","visibility":"list","supported_in_api":true,"priority":1},
+		{"slug":"gpt-6.2-sol","visibility":"list","supported_in_api":true,"priority":3},
+		{"slug":"gpt-6.3-sol","visibility":"hidden","supported_in_api":true,"priority":1},
+		{"slug":"gpt-6-luna","visibility":"list","supported_in_api":true,"priority":4},
+		{"slug":"gpt-7-luna","visibility":"list","supported_in_api":false,"priority":1}
+	]}`
+	if err := os.WriteFile(filepath.Join(directory, "models_cache.json"), []byte(fixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	catalog := routingModels("codex")
+	if len(catalog) != 3 || catalog[tierAdvanced] != "gpt-6.3-astra" ||
+		catalog[tierBalanced] != "gpt-6.2-sol" || catalog[tierFast] != "gpt-6-luna" {
+		t.Fatalf("unexpected model families: %v", catalog)
 	}
 }
 

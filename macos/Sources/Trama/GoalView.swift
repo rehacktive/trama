@@ -79,6 +79,9 @@ struct GoalView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let goal = workspace.goal {
+                if goal.isDevelopment, goal.state.isOpen, let path = goal.worktreePath {
+                    worktreeNotice(goal, path: path)
+                }
                 switch goal.state {
                 case .running: activity(goal)
                 case .review: review(goal)
@@ -95,6 +98,24 @@ struct GoalView: View {
                maxWidth: .infinity, minHeight: closeTask == nil ? 500 : 0, idealHeight: 600, maxHeight: .infinity)
         .background(TramaTheme.canvas)
         .interactiveDismissDisabled(workspace.busy)
+    }
+
+    private func worktreeNotice(_ goal: GoalInfo, path: String) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Changes are in the task worktree", systemImage: "folder")
+                    .font(TramaTheme.emphasis)
+                Text("Accept the proposal to a branch, then merge into \(goal.branch) to update the project folder.")
+                    .foregroundStyle(TramaTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 10)
+            OpenWorktreeButton(path: path)
+                .fixedSize()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TramaTheme.panel, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private var lifecycleContent: some View {
@@ -166,7 +187,8 @@ struct GoalView: View {
                                       save: workspace.saveVerificationProfile)
         }
         .sheet(isPresented: $showsModelRouting) {
-            ModelRoutingEditor(configured: workspace.routingConfigured, save: workspace.saveRoutingKey)
+            ModelRoutingEditor(configured: workspace.routingConfigured, profile: workspace.routingProfile,
+                               save: workspace.saveRoutingSettings)
         }
         .sheet(item: $editingComment) { draft in
             ReviewCommentEditor(draft: draft, save: workspace.saveReviewDraft)
@@ -220,7 +242,7 @@ struct GoalView: View {
             }
             if execution != nil {
                 HStack(alignment: .center, spacing: 10) {
-                    Label(workspace.routingConfigured ? "Jev · Automatic model routing" : "Model routing · Provider defaults",
+                    Label(workspace.routingConfigured ? "Jev · \(workspace.routingProfile.label)" : "Model routing · Provider defaults",
                           systemImage: "cpu")
                         .foregroundStyle(TramaTheme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -489,7 +511,7 @@ struct GoalView: View {
                         ScrollView { TaskResultView(task: goal) }
                     }
                 case .summary:
-                    ScrollView { TaskDetails(task: goal) }
+                    ScrollView { TaskDetails(task: goal, showsWorktreeAction: !goal.isDevelopment) }
                 case .diff:
                     if let proposal = workspace.proposal {
                         ReviewRevisionDiffView(
@@ -753,6 +775,8 @@ struct GoalView: View {
                 Label("Branch ready to merge", systemImage: "arrow.triangle.branch").font(TramaTheme.emphasis)
                 Text("\(branch) → \(goal.branch)")
                     .font(TramaTheme.font).textSelection(.enabled)
+                Text("Merge this branch to apply the files to the project folder.")
+                    .foregroundStyle(TramaTheme.muted)
                 if let commit = goal.commit { Text(commit).font(TramaTheme.font).textSelection(.enabled) }
                 Button("Show branch in repository") {
                     if let showRepository { showRepository() } else { dismiss() }

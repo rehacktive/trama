@@ -32,7 +32,7 @@ func prepareModelRouting(ctx context.Context, router modelRouter, prompt string,
 		return ModelSettings{}, "", func() {}
 	}
 	task := routingTask(ctx, prompt)
-	decision := router.route(ctx, task, "Carry out the entire task and coordinate any delegated work.", "Primary agent", emit)
+	decision := router.route(ctx, task, "Complete the task objective as the primary worker, delegating only when needed.", "Primary agent", emit)
 	model := ModelSettings{Model: decision.Model}
 	if ctx.Err() != nil {
 		return model, "", func() {}

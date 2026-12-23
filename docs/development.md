@@ -36,6 +36,8 @@ Install a current Claude Code CLI that supports `--restricted`, then select **Cl
 
 Trama runs Claude Code in restricted print mode with structured activity events and a Bash sandbox. The session denies interactive approval requests and requires the sandbox to be available. It uses the worktree and a temporary directory for task edits and protects the repository’s shared Git metadata. The CLI uses local credentials and retains any applicable organization policy. [Headless mode](https://code.claude.com/docs/en/headless) · [Bash sandboxing](https://code.claude.com/docs/en/sandbox-reference)
 
+Both agent runners set `TMPDIR` and zsh's `TMPPREFIX` inside the task's private writable temporary directory. Shell heredocs and process substitutions can then create their temporary files within the sandbox. Configure writable build caches under `$TMPDIR` if a development tool needs them, for example `GOCACHE="$TMPDIR/go-cache" go test ./...`.
+
 ### Amazon Bedrock
 
 Trama reads the Bedrock configuration saved by the Claude Code setup wizard in `~/.claude/settings.json` or `$CLAUDE_CONFIG_DIR/settings.json`. This works when Trama opens from Finder. For a configuration set only through shell exports, save the Bedrock variables in the user settings file or launch the Trama executable from that shell. Values passed to Trama in its environment take precedence. [Claude Code on Amazon Bedrock](https://code.claude.com/docs/en/amazon-bedrock)

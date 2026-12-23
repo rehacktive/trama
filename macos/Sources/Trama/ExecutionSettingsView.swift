@@ -30,8 +30,24 @@ struct ExecutionSettings: Codable, Equatable {
     var reviewGo = ReviewGoModels()
 }
 
+enum ModelRoutingProfile: String, Codable, CaseIterable, Identifiable {
+    case economy, balanced, quality
+
+    var id: Self { self }
+    var label: String { rawValue.capitalized }
+
+    var description: String {
+        switch self {
+        case .economy: "Favors faster models and reserves advanced models for clearly complex or critical assignments."
+        case .balanced: "Uses fast models for simple work, balanced models for routine work and advanced models for complex work."
+        case .quality: "Uses balanced or advanced models, escalating earlier when the assignment may be complex."
+        }
+    }
+}
+
 struct ModelRoutingStatus: Decodable {
     let configured: Bool
+    let profile: ModelRoutingProfile?
 }
 
 // The credential is stored only in the macOS Keychain and in the daemon's memory.
@@ -79,10 +95,20 @@ enum TypeSafeCredential {
 struct ModelRoutingEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var key = ""
+    @State private var profile: ModelRoutingProfile
     @State private var saving = false
     @State private var error: String?
     let configured: Bool
-    let save: (String) async throws -> Void
+    let savedProfile: ModelRoutingProfile
+    let save: (String?, ModelRoutingProfile) async throws -> Void
+
+    init(configured: Bool, profile: ModelRoutingProfile,
+         save: @escaping (String?, ModelRoutingProfile) async throws -> Void) {
+        self.configured = configured
+        self.savedProfile = profile
+        _profile = State(initialValue: profile)
+        self.save = save
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -90,13 +116,23 @@ struct ModelRoutingEditor: View {
             Label(configured ? "Jev · API key configured" : "Jev · API key required",
                   systemImage: configured ? "checkmark.circle" : "key")
                 .foregroundStyle(configured ? TramaTheme.success : TramaTheme.muted)
-            Text("Jev selects a model for each task from the chosen agent’s model catalog and provides a routing tool for delegated assignments. If routing is unavailable, the agent uses its own defaults.")
+            Text("Jev classifies the complexity of each assignment. Trama applies your profile to choose a model for the supervisor, workers and delegated agents.")
                 .foregroundStyle(TramaTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            Picker("Routing profile", selection: $profile) {
+                ForEach(ModelRoutingProfile.allCases) { option in
+                    Text(option.label).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(profile.description)
+                .foregroundStyle(TramaTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            TramaDivider()
             Text("Task objectives and delegated prompts are sent to TypeSafe for model selection. Your API key is stored in the macOS Keychain.")
                 .foregroundStyle(TramaTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            SecureField("TypeSafe API key", text: $key)
+            SecureField(configured ? "New TypeSafe API key (optional)" : "TypeSafe API key", text: $key)
                 .textFieldStyle(.roundedBorder)
             Link("Manage TypeSafe API keys", destination: URL(string: "https://console.typesafe.ai")!)
             if let error {
@@ -110,9 +146,12 @@ struct ModelRoutingEditor: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(saving ? "Saving…" : "Save key") { update(key.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                Button(saving ? "Saving…" : "Save settings") {
+                    let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                    update(value.isEmpty ? nil : value)
+                }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(profile == savedProfile && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(22)
@@ -122,13 +161,13 @@ struct ModelRoutingEditor: View {
         .interactiveDismissDisabled(saving)
     }
 
-    private func update(_ value: String) {
+    private func update(_ value: String?) {
         saving = true
         error = nil
         Task {
             defer { saving = false }
             do {
-                try await save(value)
+                try await save(value, profile)
                 dismiss()
             } catch {
                 self.error = error.localizedDescription

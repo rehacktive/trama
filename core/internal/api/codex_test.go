@@ -16,6 +16,9 @@ func TestCancelCodexRetainsPartialProposal(t *testing.T) {
 	root, base := goalFixture(t)
 	executable := filepath.Join(t.TempDir(), "codex-fixture")
 	script := `#!/bin/sh
+set -eu
+test -d "$TMPDIR"
+test "$TMPPREFIX" = "$TMPDIR/zsh"
 printf '%s\n' '{"type":"turn.started"}'
 printf '%s\n' 'partial proposal' > partial.txt
 printf '%s\n' '{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"partial.txt"}]}}'

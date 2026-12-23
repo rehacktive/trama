@@ -16,9 +16,9 @@ Press **Enter** to send a message, **Shift+Enter** to insert a new line and **‚å
 
 ## Automatic model routing with Jev
 
-Choose Codex or Claude Code and let Jev select a model at runtime based on the task and assignment. Configure a TypeSafe API key once in **Model routing**. The key is stored in the macOS Keychain and shared across projects.
+Choose Codex or Claude Code and let Jev classify each assignment. Trama selects a model using your **Economy**, **Balanced** or **Quality** routing profile. Configure the profile and a TypeSafe API key in **Model routing**. The key is stored in the macOS Keychain and shared across projects.
 
-Jev selects models for supervisor replies, brainstorm questions and task executions. Native agents can consult the routing tool before spawning individual subagents. **Activity** records Jev's choices and confidence alongside the model reported by the CLI. Provider defaults are used if routing is unavailable. [Model routing](docs/using-trama.md#automatic-model-routing)
+Model routing applies to supervisor replies, brainstorm questions and task executions. Native agents can consult the routing tool before spawning individual subagents. **Activity** records the profile, model choice and confidence alongside the model reported by the CLI. [Model routing](docs/using-trama.md#automatic-model-routing)
 
 [<img src="docs/screenshots/model-routing.png" width="520" alt="Jev model routing configuration with a configured API key">](docs/screenshots/model-routing.png)
 

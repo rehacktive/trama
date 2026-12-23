@@ -171,26 +171,28 @@ type execution struct {
 }
 
 type Service struct {
-	runner       Runner
-	mu           sync.Mutex
-	restoreMu    sync.Mutex
-	planMu       sync.Mutex
-	supervisorMu sync.Mutex
-	supervising  map[string]bool
-	goals        map[string]*execution
-	starts       sync.WaitGroup
-	runs         sync.WaitGroup
-	closed       bool
-	dataRoot     string
-	routingKey   string
-	runContext   context.Context
-	stopRuns     context.CancelFunc
+	runner         Runner
+	mu             sync.Mutex
+	restoreMu      sync.Mutex
+	planMu         sync.Mutex
+	supervisorMu   sync.Mutex
+	supervising    map[string]bool
+	goals          map[string]*execution
+	starts         sync.WaitGroup
+	runs           sync.WaitGroup
+	closed         bool
+	dataRoot       string
+	routingKey     string
+	routingProfile RoutingProfile
+	runContext     context.Context
+	stopRuns       context.CancelFunc
 }
 
 func New(runner Runner, dataRoot string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		runner: runner, dataRoot: dataRoot, routingKey: strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY")), goals: make(map[string]*execution),
+		runner: runner, dataRoot: dataRoot, routingKey: strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY")),
+		routingProfile: loadRoutingProfile(dataRoot), goals: make(map[string]*execution),
 		runContext: ctx, stopRuns: cancel, supervising: make(map[string]bool),
 	}
 }
@@ -371,7 +373,7 @@ func (s *Service) taskRunner(project *repository.Project, agentID, skillID strin
 		}
 		codex.reviewGoChanges = skillID == reviewGoSkillID
 		codex.execution = config
-		codex.router = func() modelRouter { return newModelRouter(s.routingAPIKey(), "codex") }
+		codex.router = func() modelRouter { return s.routerFor("codex") }
 		codex.kind = kind
 		runner = codex
 	case "claude":
@@ -382,7 +384,7 @@ func (s *Service) taskRunner(project *repository.Project, agentID, skillID strin
 		claude.gitDirectory = project.RepositoryKey()
 		claude.skillPath = skillPath
 		claude.execution = config
-		claude.router = func() modelRouter { return newModelRouter(s.routingAPIKey(), "claude") }
+		claude.router = func() modelRouter { return s.routerFor("claude") }
 		claude.kind = kind
 		runner = claude
 	default:

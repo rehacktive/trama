@@ -89,7 +89,8 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 	args = append(args, "exec", "--sandbox", "workspace-write", "--ignore-user-config", "--ephemeral", "--color", "never", "--json", "--cd", directory, "-")
 	cmd := localCommand(ctx, runner.Executable, args...)
 	cmd.Dir = directory
-	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch)
+	// zsh uses TMPPREFIX for heredocs and process substitutions.
+	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch, "TMPPREFIX="+filepath.Join(scratch, "zsh"))
 	instructions := taskInstructionsFor(runner.kind)
 	if runner.reviewGoChanges {
 		skillPath, err := filepath.EvalSymlinks(filepath.Join(directory, reviewGoSkillPath))

@@ -277,6 +277,7 @@ struct GitPane: View {
         if branch.status == .ready {
             if workspace.hasChanges { return "Save or discard your file edits before merging." }
             if project.dirty { return "The target branch has local changes." }
+            return "Ready to merge into \(branch.target). Merging applies the reviewed files to the project folder."
         }
         return branch.status.label
     }

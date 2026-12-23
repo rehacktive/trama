@@ -355,8 +355,10 @@ struct LocalClient {
         try await request("GET", "/v1/model-routing")
     }
 
-    func saveRoutingKey(_ key: String) async throws -> ModelRoutingStatus {
-        try await request("PUT", "/v1/model-routing", body: JSONEncoder().encode(["apiKey": key]))
+    func saveRoutingSettings(key: String?, profile: ModelRoutingProfile) async throws -> ModelRoutingStatus {
+        var parameters = ["profile": profile.rawValue]
+        parameters["apiKey"] = key
+        return try await request("PUT", "/v1/model-routing", body: JSONEncoder().encode(parameters))
     }
 
     func verifyProfile(goal: String, revision: String, checkID: String?) async throws -> GoalInfo {

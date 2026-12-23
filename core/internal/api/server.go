@@ -342,6 +342,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusBadRequest, "Use up to 32 uniquely identified checks, each with a name and a command of up to 4,096 bytes.")
 	case errors.Is(err, goal.ErrInvalidExecution):
 		problem(w, http.StatusBadRequest, "Choose valid model identifiers and reasoning levels for the selected agent.")
+	case errors.Is(err, goal.ErrInvalidRoutingProfile):
+		problem(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, goal.ErrNoChecks):
 		problem(w, http.StatusConflict, "Configure the verification checks before running them.")
 	case errors.Is(err, goal.ErrChecksRunning):

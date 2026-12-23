@@ -24,6 +24,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var skills: [SkillFile] = []
     @Published private(set) var tasks: [GoalInfo] = []
     @Published private(set) var routingConfigured = false
+    @Published private(set) var routingProfile: ModelRoutingProfile = .balanced
     @Published private(set) var supervisor: SupervisorSnapshot?
     @Published private(set) var supervisorSending = false
     @Published private(set) var supervisorError: String?
@@ -137,7 +138,9 @@ final class Workspace: ObservableObject {
                 self.tasks = []
             }
             guard let client = self.daemon?.client else { throw LocalError.unavailable }
-            self.routingConfigured = try await client.modelRoutingStatus().configured
+            let routing = try await client.modelRoutingStatus()
+            self.routingConfigured = routing.configured
+            self.routingProfile = routing.profile ?? .balanced
             let project: ProjectSnapshot
             do {
                 switch mode {
@@ -580,16 +583,27 @@ final class Workspace: ObservableObject {
         self.project?.verificationProfile = saved
     }
 
-    func saveRoutingKey(_ key: String) async throws {
+    func saveRoutingSettings(_ key: String?, profile: ModelRoutingProfile) async throws {
         guard !busy, let client = daemon?.client else { throw LocalError.unavailable }
         busy = true
         defer { busy = false }
-        guard key.utf8.count <= 4096,
-              key.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else {
-            throw LocalError.requestFailed("Enter a valid TypeSafe API key.")
+        var previousKey: String?
+        if let key {
+            guard key.utf8.count <= 4096,
+                  key.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else {
+                throw LocalError.requestFailed("Enter a valid TypeSafe API key.")
+            }
+            previousKey = TypeSafeCredential.read()
+            try TypeSafeCredential.save(key)
         }
-        try TypeSafeCredential.save(key)
-        routingConfigured = try await client.saveRoutingKey(key).configured
+        do {
+            let status = try await client.saveRoutingSettings(key: key, profile: profile)
+            routingConfigured = status.configured
+            routingProfile = status.profile ?? .balanced
+        } catch {
+            if key != nil { try TypeSafeCredential.save(previousKey ?? "") }
+            throw error
+        }
     }
 
     func runProfileChecks(checkID: String? = nil) {

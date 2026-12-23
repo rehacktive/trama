@@ -208,7 +208,8 @@ struct ProjectView: View {
                                       save: workspace.saveVerificationProfile)
         }
         .sheet(isPresented: $showsModelRouting) {
-            ModelRoutingEditor(configured: workspace.routingConfigured, save: workspace.saveRoutingKey)
+            ModelRoutingEditor(configured: workspace.routingConfigured, profile: workspace.routingProfile,
+                               save: workspace.saveRoutingSettings)
         }
     }
 

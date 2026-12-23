@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum TaskPresentation: String, CaseIterable {
@@ -310,6 +311,7 @@ private struct TaskDetailPane: View {
 struct TaskDetails: View {
     let task: GoalInfo
     var showsTests = true
+    var showsWorktreeAction = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -325,9 +327,19 @@ struct TaskDetails: View {
 
             if let path = task.worktreePath {
                 VStack(alignment: .leading, spacing: 5) {
-                    Label("Worktree · \(task.baseCommit.prefix(8))", systemImage: "folder")
-                        .foregroundStyle(TramaTheme.muted)
+                    HStack {
+                        Label("Worktree · \(task.baseCommit.prefix(8))", systemImage: "folder")
+                            .foregroundStyle(TramaTheme.muted)
+                        Spacer()
+                        if showsWorktreeAction {
+                            OpenWorktreeButton(path: path)
+                        }
+                    }
                     Text(path).textSelection(.enabled)
+                    if showsWorktreeAction, task.isDevelopment, task.state.isOpen {
+                        Text("Merge the accepted proposal into \(task.branch) to update the project folder.")
+                            .foregroundStyle(TramaTheme.muted)
+                    }
                 }
                 .font(TramaTheme.font)
             }
@@ -340,6 +352,7 @@ struct TaskDetails: View {
                         if let selected = task.activity?.last(where: { $0.kind == "routing" && $0.message.contains("Primary agent") }) {
                             if let model = selected.requestedModel {
                                 Text("Selected · \(model)")
+                                if let detail = selected.detail { Text(detail) }
                             } else {
                                 Text(selected.detail ?? "Provider default")
                             }
@@ -476,6 +489,30 @@ struct TaskDetails: View {
                         .projectCard()
                 }
             }
+        }
+    }
+}
+
+struct OpenWorktreeButton: View {
+    let path: String
+    @State private var openFailed = false
+
+    private var available: Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    var body: some View {
+        Button("Open worktree", systemImage: "folder") {
+            openFailed = !NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+        }
+        .buttonStyle(TramaButtonStyle.secondary)
+        .disabled(!available)
+        .help(available ? path : "The task worktree is unavailable.")
+        .alert("Could not open the worktree", isPresented: $openFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(path)
         }
     }
 }

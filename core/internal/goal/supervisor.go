@@ -283,7 +283,7 @@ func (s *Service) supervisorReply(ctx context.Context, cancel context.CancelFunc
 		return reply, "", err
 	}
 	defer os.RemoveAll(directory)
-	router := newModelRouter(s.routingAPIKey(), agent)
+	router := s.routerFor(agent)
 	model := ModelSettings{}
 	if router.key != "" {
 		recent := conversation.Messages[max(0, len(conversation.Messages)-4):]

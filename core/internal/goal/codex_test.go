@@ -65,6 +65,13 @@ func TestCodexStreamKeepsEndsOfLongFailedCommandOutput(t *testing.T) {
 	}
 }
 
+func TestCodexSandboxDenialHasDiagnostic(t *testing.T) {
+	diagnostic := commandDiagnostic("Command denied by sandbox", nil)
+	if !strings.Contains(diagnostic, "sandbox denied") {
+		t.Fatalf("missing sandbox diagnostic: %q", diagnostic)
+	}
+}
+
 func TestCommandActivityPreservesImportantEventsAndSnapshots(t *testing.T) {
 	var task execution
 	task.addEvent(ActivityUpdate{Kind: "message", Message: "I am checking the project."})

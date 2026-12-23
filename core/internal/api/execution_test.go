@@ -191,11 +191,12 @@ EOF
 
 func TestModelRoutingSettings(t *testing.T) {
 	t.Setenv("TYPESAFE_API_KEY", "")
-	handler := New("test-token", t.TempDir())
+	dataRoot := t.TempDir()
+	handler := New("test-token", dataRoot)
 	t.Cleanup(handler.Close)
 	const path = "/v1/model-routing"
 	status := responseAs[goal.ModelRoutingStatus](t, goalRequest(t, handler, "GET", path, http.StatusOK, nil))
-	if status.Configured {
+	if status.Configured || status.Profile != goal.RoutingBalanced {
 		t.Fatal("unexpected configured status")
 	}
 	const fakeKey = "test-routing-secret"
@@ -207,14 +208,29 @@ func TestModelRoutingSettings(t *testing.T) {
 	if !status.Configured {
 		t.Fatal("key was not configured")
 	}
+	status = responseAs[goal.ModelRoutingStatus](t, goalRequest(t, handler, "PUT", path, http.StatusOK, map[string]string{"profile": "economy"}))
+	if !status.Configured || status.Profile != goal.RoutingEconomy {
+		t.Fatalf("profile update changed the key or failed: %+v", status)
+	}
+	if data, err := os.ReadFile(filepath.Join(dataRoot, "ModelRouting.json")); err != nil || strings.Contains(string(data), fakeKey) {
+		t.Fatal("routing preferences were not saved or contain the credential")
+	}
+	goalRequest(t, handler, "PUT", path, http.StatusBadRequest, map[string]string{"profile": "unknown", "apiKey": ""})
 	goalRequest(t, handler, "PUT", path, http.StatusBadRequest, map[string]string{"apiKey": "invalid key"})
 	goalRequest(t, handler, "PUT", path, http.StatusBadRequest, map[string]string{})
 	status = responseAs[goal.ModelRoutingStatus](t, goalRequest(t, handler, "GET", path, http.StatusOK, nil))
-	if !status.Configured {
-		t.Fatal("invalid update removed key")
+	if !status.Configured || status.Profile != goal.RoutingEconomy {
+		t.Fatal("invalid update changed settings")
 	}
 	status = responseAs[goal.ModelRoutingStatus](t, goalRequest(t, handler, "PUT", path, http.StatusOK, map[string]string{"apiKey": ""}))
-	if status.Configured {
-		t.Fatal("key was not removed")
+	if status.Configured || status.Profile != goal.RoutingEconomy {
+		t.Fatal("removing the key changed the routing profile")
+	}
+	handler.Close()
+	reopened := New("test-token", dataRoot)
+	t.Cleanup(reopened.Close)
+	status = responseAs[goal.ModelRoutingStatus](t, goalRequest(t, reopened, "GET", path, http.StatusOK, nil))
+	if status.Configured || status.Profile != goal.RoutingEconomy {
+		t.Fatalf("routing profile was not persisted independently of the key: %+v", status)
 	}
 }

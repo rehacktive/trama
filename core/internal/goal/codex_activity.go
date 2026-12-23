@@ -145,6 +145,8 @@ func commandDiagnostic(output string, code *int) string {
 	switch {
 	case (code != nil && *code == 127) || strings.Contains(text, "command not found"):
 		return "Command not found."
+	case strings.Contains(text, "command denied by sandbox"):
+		return "The task sandbox denied the command. Check its filesystem or network access."
 	case strings.Contains(text, "permission denied"), strings.Contains(text, "operation not permitted"):
 		return "Permission denied while running the command."
 	case strings.Contains(text, "no such file or directory"):

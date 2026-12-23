@@ -25,6 +25,8 @@ func TestClaudeTaskUsesCommittedSkillAndProducesProposal(t *testing.T) {
 	cli := filepath.Join(t.TempDir(), "claude")
 	writeFixture(t, cli, `#!/bin/sh
 set -eu
+test -d "$TMPDIR"
+test "$TMPPREFIX" = "$TMPDIR/zsh"
 test "$PWD" != "$TRAMA_TEST_PROJECT"
 test -f .claude/skills/check-change/SKILL.md
 case "$*" in *'--restricted --permission-mode dontAsk'*'"failIfUnavailable":true'*) ;; *) exit 1 ;; esac

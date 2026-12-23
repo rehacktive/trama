@@ -291,15 +291,16 @@ func (s server) modelRouting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		APIKey *string `json:"apiKey"`
+		APIKey  *string              `json:"apiKey"`
+		Profile *goal.RoutingProfile `json:"profile"`
 	}
 	if !decode(w, r, 8*1024, &request) {
 		return
 	}
-	if request.APIKey == nil {
-		problem(w, http.StatusBadRequest, "Provide a TypeSafe API key or an empty string to remove it.")
+	if request.APIKey == nil && request.Profile == nil {
+		problem(w, http.StatusBadRequest, "Provide a TypeSafe API key or a routing profile.")
 		return
 	}
-	status, err := s.goals.SetRoutingAPIKey(*request.APIKey)
+	status, err := s.goals.UpdateModelRouting(request.APIKey, request.Profile)
 	respond(w, status, err)
 }
